@@ -530,7 +530,7 @@ function speichern(){if(!pruefe())return;const w=id=>$(id)?Math.round(zahl($(id)
       // W10 (02.12.2026): Kaution = Einbehalt + Zurück (+ mit der Miete verrechnet). Nur eines geändert: das andere rechnet sich mit. Beides von Hand und es passt nicht: roter Hinweis.
       {const kau=Math.round(+kr.kaution||n0(((v.zahlung||{}).kaut||{}).betrag)||0),mi=Math.round(+k.miete||0);
         if(kau>0&&(k.verrechnet||k.teil)){if(ein!==warEin&&zur===warZur){k.betrag=Math.max(0,kau-ein-mi);k.gesamt=ein+mi}
-          else if(zur!==warZur&&ein===warEin&&k.verrechnet){k.einbehalt=Math.max(0,kau-zur-mi);k.gesamt=k.einbehalt+mi}
+          else if(zur!==warZur&&ein===warEin&&(k.verrechnet||k.teil)){k.einbehalt=Math.max(0,kau-zur-mi);k.gesamt=k.einbehalt+mi}
           else if(ein!==warEin&&zur!==warZur&&ein+zur+mi!==kau&&window.mxFehler)setTimeout(()=>mxFehler("Kaution "+kau+" € passt nicht: Einbehalt "+ein+" € und Zurück "+zur+" €"+(mi?" und mit der Miete verrechnet "+mi+" €":"")+" ergeben "+(ein+zur+mi)+" €. Bitte prüfen.",9000),300)}}}}
   if(JSON.stringify(v)===vorher){window.mxZu();return}   // nichts geändert
   const m=ichMail();if(m)v.geaendert={wer:m,am:jetzt};
@@ -612,7 +612,9 @@ function storno(id,o){o=o||{};const f=blatt(),a=lies("mietixAnfragen",[]).find(x
       '<div class="stZw"><button type="button" class="gt" id="eStWa">Per WhatsApp senden</button><button type="button" class="rt" id="eStKo">Kopieren</button></div><div class="stUnten"><button type="button" class="mxAe" id="eStR">Rückgängig</button></div>';
     $("eStWa").onclick=()=>window.nkWa(a.nummer,$("eStT").value);
     $("eStKo").onclick=()=>window.nkKopieren($("eStT").value);
-    $("eStR").onclick=()=>{const l2=lies("mietixAnfragen",[]),i=l2.findIndex(x=>x&&x.id===id);if(i>=0){l2[i]=JSON.parse(vorher);if(!schreib("mietixAnfragen",l2))return;einKnopf()}window.mxZu();NACHHER();if(o.fertig)o.fertig()}};
+    $("eStR").onclick=()=>{const l2=lies("mietixAnfragen",[]),i=l2.findIndex(x=>x&&x.id===id);if(i>=0){const a0=JSON.parse(vorher),c=l2[i];   /* Fehler 36 (05.12.2026): nur Status, Storno und den Verlaufseintrag zurück, Änderungen dazwischen bleiben */
+      c.status=a0.status;if(a0.storno===undefined)delete c.storno;else c.storno=a0.storno;if(Array.isArray(c.verlauf)){c.verlauf=c.verlauf.filter(q=>q.am!==jetzt);if(!Array.isArray(a0.verlauf)&&!c.verlauf.length)delete c.verlauf}
+      if(!schreib("mietixAnfragen",l2))return;einKnopf()}window.mxZu();NACHHER();if(o.fertig)o.fertig()}};
   window.mxAuf("fAendern");if(typeof window.mxEinheit==="function")window.mxEinheit()}
 // Knopf „Ändern“: auch innerhalb einer Zeile, die sonst in die Mappe führt
 function auslesen(e){const k=e.target.closest&&e.target.closest("[data-mxza]");if(!k)return null;e.preventDefault();e.stopPropagation();return k.dataset.mxza}
@@ -1142,21 +1144,28 @@ function fixOeffne(id){const fk=fixDaten()||{posten:[]},limit=id==="limit",neu=i
 function fixSchreiben(fn){const st=lies("mietixStand",{})||{},alt=st.fixkosten?JSON.parse(JSON.stringify(st.fixkosten)):null,fk=JSON.parse(JSON.stringify(st.fixkosten||{posten:[]}));
   if(!Array.isArray(fk.posten))fk.posten=[];fn(fk);fk.geaendert={wer:WER(),am:new Date().toISOString()};st.fixkosten=fk;return schreib("mietixStand",st)?{alt}:null}
 function fixZurueck(alt){const st=lies("mietixStand",{})||{};if(alt)st.fixkosten=alt;else delete st.fixkosten;schreib("mietixStand",st);zeichnen()}
+/* Fehler 31 (05.12.2026): Rückgängig nimmt nur den eigenen Posten oder das Limit zurück. Was inzwischen woanders geändert wurde, bleibt. Der Vermerk „geändert“ kommt aus dem Stand davor zurück. */
+function fixZurueckTeil(alt,id,lim){const st=lies("mietixStand",{})||{};if(!st.fixkosten){fixZurueck(alt);return}const fk=st.fixkosten;if(!Array.isArray(fk.posten))fk.posten=[];
+  if(lim){if(alt&&"limit" in alt)fk.limit=alt.limit;else delete fk.limit}
+  else{const a=(alt&&Array.isArray(alt.posten))?alt.posten:[],i0=a.findIndex(x=>x.id===id),i=fk.posten.findIndex(x=>x.id===id);
+    if(i0<0){if(i>=0)fk.posten.splice(i,1)}else if(i>=0)fk.posten[i]=a[i0];else fk.posten.splice(Math.min(i0,fk.posten.length),0,a[i0])}
+  if(alt&&alt.geaendert)fk.geaendert=alt.geaendert;else delete fk.geaendert;
+  if(!alt&&!fk.posten.length&&!("limit" in fk))delete st.fixkosten;schreib("mietixStand",st);zeichnen()}
 function fixSpeichern(){const nein=(t,el)=>{const h=$("fxHin");h.className="fhin rot";h.textContent=t;if(el)el.classList.add("falsch")};
   const roh=$("fxBetrag").value.trim(),b=roh?zahl(roh):null;
   if(roh&&(b===null||b<0))return nein("Bitte nur Zahlen, zum Beispiel 394,79.",$("fxBetrag"));
-  let r;
+  let r,fixId=null;const fixLim=!!FX.limit;
   if(FX.limit)r=fixSchreiben(fk=>{fk.limit=b==null?null:Math.round(b*100)/100});
   else{const was=$("fxWas").value.trim();if(!was)return nein("Bitte eintragen, was das ist.",$("fxWas"));
     const auto=$("fxAuto").value,neuP={bereich:auto?"auto":"firma",auto,was,betrag:b==null?null:Math.round(b*100)/100,kuendbar:$("fxKuend").value,notiz:$("fxNotiz").value.trim()};
-    r=fixSchreiben(fk=>{if(FX.neu)fk.posten.push(Object.assign({id:"f"+String(Date.now())+Math.random().toString(36).slice(2,6)},neuP));else{const i=fk.posten.findIndex(x=>x.id===FX.id);if(i>=0)fk.posten[i]=Object.assign({},fk.posten[i],neuP)}})}
+    r=fixSchreiben(fk=>{if(FX.neu){const p=Object.assign({id:"f"+String(Date.now())+Math.random().toString(36).slice(2,6)},neuP);fixId=p.id;fk.posten.push(p)}else{fixId=FX.id;const i=fk.posten.findIndex(x=>x.id===FX.id);if(i>=0)fk.posten[i]=Object.assign({},fk.posten[i],neuP)}})}
   if(!r)return nein("Nicht gespeichert: der Speicher dieses Geräts ist voll. Bitte Seite neu laden und noch einmal versuchen.");
   const text=FX.limit?"✓ Limit gespeichert":FX.neu?"✓ Fixkosten-Posten eingetragen":"✓ Fixkosten gespeichert";mxZu();zeichnen();
-  if(window.mxRueckBar)mxRueckBar(text,()=>fixZurueck(r.alt));else meldung(text)}
+  if(window.mxRueckBar)mxRueckBar(text,()=>fixZurueckTeil(r.alt,fixId,fixLim));else meldung(text)}
 function fixWeg(id){const fk=fixDaten()||{},p=(fk.posten||[]).find(x=>x.id===id);if(!p)return;
   if(!confirm("Fixkosten-Posten „"+(p.was||"Posten")+"“"+(p.auto?" ("+p.auto+")":"")+" löschen?"))return;
   const r=fixSchreiben(fk=>{fk.posten=fk.posten.filter(x=>x.id!==id)});if(!r)return;mxZu();zeichnen();
-  if(window.mxRueckBar)mxRueckBar("Fixkosten-Posten gelöscht",()=>fixZurueck(r.alt),8000);else meldung("Fixkosten-Posten gelöscht")}
+  if(window.mxRueckBar)mxRueckBar("Fixkosten-Posten gelöscht",()=>fixZurueckTeil(r.alt,id,false),8000);else meldung("Fixkosten-Posten gelöscht")}
 $("fixNeu").onclick=()=>fixOeffne("neu");
 mxZahlung.setup({von:"Geld",nachher:()=>zeichnen(),unten:96});
 $("datum").value=iso(new Date());
